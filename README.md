@@ -64,7 +64,7 @@ dsh plugin add github:YeqingTang/dsh-session-flow
 
 ## 外部依赖与运行条件
 
-- **运行环境**：DSH Web GUI（0.1.2-rc.1 ~ 0.2.1-rc.2，逐版本兼容声明见 `package.json` 的 `dsh.compatibility.dshReleases`）；Node.js ≥ 22.19（使用 Node 内置 zstd 解码，无第三方解码库）。
+- **运行环境**：DSH Web GUI（0.1.2-rc.1 ~ 0.3.x，逐版本兼容声明见 `package.json` 的 `dsh.compatibility.dshReleases`）；Node.js ≥ 22.19（使用 Node 内置 zstd 解码，无第三方解码库）。
 - **运行依赖**：仅 `@deepseek-ai/schemastery`（DSH 官方同源 schema 库；用于设置表单 schema 与 `.volatile()` 热更新）。
 - **无生命周期脚本**：不声明 `preinstall` / `install` / `postinstall` / `prepare`，安装过程不执行任何脚本。
 - **以 Bundle Patch 方式挂载**：`cordis.patch.yml` 只插入本插件自身条目，不禁用、替换或遮蔽任何官方组件。

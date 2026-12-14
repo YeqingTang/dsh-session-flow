@@ -64,7 +64,7 @@ Requirements: DSH Web GUI (latest stable); Node.js ≥ 22.19 (built-in zstd deco
 
 ## External dependencies & requirements
 
-- **Runtime**: DSH Web GUI (0.1.2-rc.1 through 0.2.1-rc.2; per-release declaration in `package.json` → `dsh.compatibility.dshReleases`); Node.js ≥ 22.19 (uses Node's built-in zstd decoding; no third-party decoder).
+- **Runtime**: DSH Web GUI (0.1.2-rc.1 through 0.3.x; per-release declaration in `package.json` → `dsh.compatibility.dshReleases`); Node.js ≥ 22.19 (uses Node's built-in zstd decoding; no third-party decoder).
 - **Runtime dependency**: only `@deepseek-ai/schemastery` (the DSH-vendored schema library used for the settings form schema and `.volatile()` hot updates).
 - **No lifecycle scripts**: `preinstall` / `install` / `postinstall` / `prepare` are not declared, so installation runs no scripts.
 - **Mounted as a Bundle Patch**: `cordis.patch.yml` only inserts this plugin's own entry — it never disables, replaces, or shadows official components.

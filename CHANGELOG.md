@@ -3,6 +3,16 @@
 本插件所有显著变更。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.5.1] - 2026-12-14
+
+### 修复
+- **适配 DSH 0.3.0-rc.1「并入右栏」**：右侧栏服务（`sidebarRight` / `sidebarRightTabs`）在插件启动后才注册，旧版在启动时一次性探测并永久判定为不支持，导致「并入右栏」按钮一直禁用。现改为声明客户端模块软排序（`dsh.client.inject`），运行期通过 `ctx.inject` 在右侧栏就绪后自动注册标签页类型与正文、在右侧栏卸载时自动清理；点击「并入右栏」时还会惰性补齐注册（幂等，不重复注册）。详情页按钮订阅右栏可用状态，右栏晚就绪后即时恢复可点；无右侧栏的精简组合仍可正常启动并使用其余全部功能
+
+### 变更
+- **兼容范围扩展至 DSH 0.3.x**：`engines.dsh` 与 `dsh.compatibility.dsh` 放宽为 `>=0.1.2-rc.1 <0.4.0`（覆盖 0.3.0 正式版，0.4.0 起需重新适配）；`dshReleases` 新增 `0.3.0-rc.1: compatible`；清理已不存在的 `@deepseek-ai/dsh-client-runtime` peer 声明，`react` / `react-dom` peer 调整为 `>=18.2.0 <20.0.0`（同时覆盖 React 18 与 19）
+- **实时分页接口迁移**：实时历史分页优先调用 `remote.session.events`（0.3.0 起 `remote.session.page` 已标记弃用），旧版宿主（0.1.5 ~ 0.2.2）自动回退 `page`，游标仍取列表投影 `asOfSeq`
+- **血缘树实时子代理换源**：血缘视图的运行时子代理树改从 `remote.session.list` 按 `parentSessionId` 与子代理身份（`origin === 'subagent'` 或子代理投影存在）过滤构建，不再调用 0.1.5 起已移除的 `connection.api.subagents.list`；普通分叉（`side` / `rewind`）不会误入子代理树，旧版宿主仍回退原接口
+
 ## [1.5.0] - 2026-10-18
 
 ### 新增

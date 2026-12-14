@@ -7,7 +7,7 @@
 
 ### 修复
 - **适配 DSH 0.3.0-rc.1「并入右栏」**：右侧栏服务（`sidebarRight` / `sidebarRightTabs`）在插件启动后才注册，旧版在启动时一次性探测并永久判定为不支持，导致「并入右栏」按钮一直禁用。现改为声明客户端模块软排序（`dsh.client.inject`），运行期通过 `ctx.inject` 在右侧栏就绪后自动注册标签页类型与正文、在右侧栏卸载时自动清理；点击「并入右栏」时还会惰性补齐注册（幂等，不重复注册）。详情页按钮订阅右栏可用状态，右栏晚就绪后即时恢复可点；无右侧栏的精简组合仍可正常启动并使用其余全部功能
-- **适配 DSH 0.3.0-rc.1 官方轮次导航移至左缘**：官方 TurnNavigator 从右侧移到左侧后，与默认停在左缘的经典钢琴键悬浮条重叠。现钢琴键检测到左侧可见官方导航时自动改停会话区右缘（向右锚定、悬浮向左展开、详情卡向左弹出并避开滚动条，且详情卡改用右缘锚定 + `border-box` 宽度，不再遮挡展开的键卡；官方导航隐藏或窄屏自隐时自动回到左缘）；同时修复 0.3.0 下点击未加载轮次无反应的问题（官方刻度按钮已改为自持点击事件，现直接委托目标刻度按钮，旧版宿主保留原几何合成事件回退）
+- **适配 DSH 0.3.0-rc.1 官方轮次导航移至左缘**：官方 TurnNavigator 从右侧移到左侧后，与默认停在左缘的经典钢琴键悬浮条重叠。现钢琴键检测到左侧可见官方导航时自动改停会话区右缘（向右锚定并避开滚动条、悬浮向左展开、详情卡向左弹出且改用右缘锚定 + `border-box` 宽度，不再遮挡展开的键卡；官方导航隐藏或窄屏自隐时自动回到左缘；覆盖全部 8 种官方界面语言）；同时修复 0.3.0 下点击未加载轮次无反应的问题（直接委托目标刻度按钮，长会话超出虚拟滚动窗口的远端轮次会自动滚动定位后再跳转；旧版宿主保留原几何合成事件回退）
 - **修复展开的钢琴键文字发糊**：根容器原先使用 `translateY(-50%)` 垂直居中，奇数高度或小数中心点会让整条悬浮层落在半像素（`.5px`）边界，导致合成层内文字被双线性插值而模糊。现改为实测根容器高度后按整数像素对齐 `top`（收拢/展开动画逐帧取整），并将列表静止位移归一，文字恢复清晰锐利
 
 ### 变更
@@ -224,7 +224,7 @@
 **其他**
 - 缓存管理面板（索引 + 时间线分类清理，仅限插件私有目录）
 
-[Unreleased]: https://github.com/YeqingTang/dsh-session-flow/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/YeqingTang/dsh-session-flow/compare/v1.5.1...HEAD
 [0.1.0]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v0.1.0
 [1.0.0]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.0.0
 [1.1.0]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.1.0
@@ -241,3 +241,4 @@
 [1.4.8]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.4.8
 [1.4.9]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.4.9
 [1.5.0]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.5.0
+[1.5.1]: https://github.com/YeqingTang/dsh-session-flow/releases/tag/v1.5.1

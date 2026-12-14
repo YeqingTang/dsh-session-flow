@@ -359,7 +359,7 @@ import { VIEW_SELECTOR, ACTIVE_ATTR } from './shared.js'
     `.sf-navKind.assistant{background:rgba(120,120,120,.14);color:#666}`,
     `@keyframes sfFlashBg{0%{background:rgba(90,140,255,.4)}100%{background:transparent}}`,
     `.sf-flash{animation:sfFlashBg 1.5s ease}`,
-    // ── M11 本会话轮次导航（会话页左侧常驻悬浮条目条，DeepSeek 悬浮导航风格）──
+    // ── M11 本会话轮次导航（会话页边缘常驻悬浮条目条，自动避让官方导航）──
     // 只显示【当前会话】的对话轮次（用户消息），不跨会话/不跨工作区；
     // DOM 锚点驱动（data-time-hover-root，dsh-navbar 同款，零 RPC）。
     // 形态：默认收拢为一列短横条（胶囊线，极简不占空间），悬浮/聚焦展开为文字条目卡；
@@ -429,9 +429,8 @@ import { VIEW_SELECTOR, ACTIVE_ATTR } from './shared.js'
     // 轮次序号：缩略态折叠（宽度 0 + 透明），展开态从左侧展开露出（来源=左缘）。
     `.pk-turnNo{flex:none;width:0;min-width:0;overflow:hidden;opacity:0;text-align:left;font-size:9.5px;line-height:16px;font-weight:600;color:var(--dsw-alias-label-tertiary,#999);font-family:ui-monospace,Consolas,monospace;user-select:none;white-space:nowrap;transition:width .22s ease,opacity .16s ease .04s}`,
     `[data-dsh-piano-keys]:not([data-collapse-lock]):hover .pk-turnNo,[data-dsh-piano-keys]:focus-within .pk-turnNo{width:28px;min-width:28px;opacity:1}`,
-    // hover 条目：在【该条目右侧】展开信息面板（.pk-detail）——absolute 相对悬浮条容器，
-    // 坐标按条目位置换算为容器内偏移（注意：容器有 transform:translateY(-50%)，fixed 子元素
-    // 会被 transform 祖先劫持成相对容器定位——用视口坐标会双重偏移，实测踩坑）。
+    // hover 条目：在条目旁展开信息面板（.pk-detail）——absolute 相对悬浮条容器，
+    // 坐标按条目位置换算为容器内偏移（右停靠时向左弹出，用 right 锚定）。
     `[data-dsh-piano-keys]:not([data-collapse-lock]):hover .pk-key:hover,[data-dsh-piano-keys]:focus-within .pk-key.pk-keyFocus,[data-dsh-piano-keys]:not([data-collapse-lock]):hover .pk-head:hover ~ .pk-strip .pk-key:first-child{position:relative;z-index:2;box-shadow:0 4px 16px rgba(0,0,0,.18)}`,
     // 展开时序：详情框延迟 .28s 再滑入——等悬浮条展开动画完成、条目就位后，
     // 位置才准确（第一次展开时条目仍在变形，立即计算会错位，实测踩坑）；

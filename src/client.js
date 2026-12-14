@@ -2749,7 +2749,6 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // 预览卡：hover 200ms 防抖 → host get 单个会话（缓存秒回）→ fixed 浮层（不裁剪）。
   // 交互：滚轮/箭头滚动窗口（默认 15 键，兼容大量会话）、键盘 ↑↓/Enter、
   // 收藏星标（localStorage）、右键「在会话流中打开」（工作台唤起）。
-  const PIANO_FAVS_KEY = 'dsh.sessionFlow.pianoFavs' // 预留（收藏键 v2 迁移用；当前轮次导航不使用）
   const PENDING_SEARCH_KEY = 'dsh.sessionFlow.pendingSearch' // 方向 A：全文命中跳转桥
   // M12：并入右栏状态桥——挂 window 全局共享（跨 factory 实例/热重载稳定；
   // 曾用模块闭包 const dockState，热重载后新 apply 闭包访问不到 → ReferenceError 踩坑）。
@@ -2797,7 +2796,6 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // viewArea 在滚动场景下 rect 是「内容全尺寸」（如 y=-25687, h=26823），用它定位会把
   // 竖条甩到视口外（实测踩坑）。scrollBody 才有正确的视口内矩形。
   // 优先级：scrollBody（滚动容器）→ viewArea（仅无 scrollBody 时兜底）。
-  const RAIL_SELECTOR = 'nav[aria-label="轮次导航"], nav[aria-label="Turn navigation"]'
   function pianoViewArea() {
     const col = document.querySelector(CONVERSATION_SELECTOR)
     if (col === null) return undefined
@@ -2806,6 +2804,21 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     const area = col.querySelector('[class*=viewArea]')
     if (area instanceof Element) return area
     return undefined
+  }
+  // 官方轮次导航定位：优先 8 种官方语言 aria-label（0.3.0 起含日/西/法/德/俄/葡），
+  // 未命中再走结构化兜底（会话滚动口内带 [class*=marks] 刻度容器的 nav），防新增语言失配。
+  const RAIL_SELECTOR = 'nav[aria-label="轮次导航"], nav[aria-label="Turn navigation"], nav[aria-label="ターン移動"], nav[aria-label="Navegación por turnos"], nav[aria-label="Navigation entre les tours"], nav[aria-label="Rundennavigation"], nav[aria-label="Навигация по ходам"], nav[aria-label="Navegação entre turnos"]'
+  const railTurnOf = (b) => { const m = /(\d+)/.exec(b.getAttribute('aria-label') || ''); return m ? Number(m[1]) : null }
+  const findOfficialRail = () => {
+    const direct = document.querySelector(RAIL_SELECTOR)
+    if (direct !== null) return direct
+    const area = pianoViewArea()
+    if (area === undefined || typeof area.querySelectorAll !== 'function') return null
+    const navs = area.querySelectorAll('nav')
+    for (const nav of navs) {
+      if (nav && typeof nav.querySelector === 'function' && nav.querySelector('[class*="marks"]') !== null) return nav
+    }
+    return null
   }
 
   // ── 共享：纯色矢量图标 + 轮次 meta chips（rail 增强层与钢琴键详情框共用）──
@@ -2895,9 +2908,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     // 奇数根高或小数带中心会产生 .5px 偏移，使 will-change/backdrop-filter 合成层里的
     // 文字被双线性插值发糊；改为实测根高后 Math.round(centerY - rootH/2)，逐帧整数对齐）。
     // dsh 0.3.0+ 官方 TurnNavigator 移至左缘（left:12px; width:28px，同为中心悬浮）：
-    // 左侧可见官方 rail 时本悬浮条自动改停右缘（向右锚定、hover 向左展开、避开滚动条
-    // gutter），不再与官方刻度及预览卡叠在一起；官方 rail 隐藏/缺席/窄容器自隐时回左缘。
-    const [pos, setPos] = useState(null) // {side:'left'|'right', left?, right?, top(区中心)}
+    // 左侧可见官方 rail 时本悬浮条自动改停右缘（向右锚定、hover 向左展开、避开滚动条），
+    // 不再与官方刻度及预览卡叠在一起；官方 rail 隐藏/缺席/窄容器自隐时回左缘。
+    const [pos, setPos] = useState(null) // {side:'left'|'right', left?, right?, centerY(区中心)}
     useEffect(() => {
       return () => {
         const lock = collapseLockRef.current
@@ -2913,8 +2926,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         if (r.width === 0 && r.height === 0) return
         const seat = area.querySelector('[data-composer-seat]')
         const seatH = seat ? seat.getBoundingClientRect().height : 0
+        const scrollbarW = Math.max(0, (area.offsetWidth || 0) - (area.clientWidth || 0))
         let side = 'left'
-        const nav = document.querySelector(RAIL_SELECTOR)
+        const nav = findOfficialRail()
         if (nav !== null) {
           const nr = nav.getBoundingClientRect()
           if (nr.width > 0 && nr.height > 0 && nr.left < r.left + r.width / 2) side = 'right'
@@ -2922,7 +2936,7 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         const centerY = r.top + Math.max(0, r.height - seatH) / 2
         setPos((prev) => {
           const next = side === 'right'
-            ? { side, right: window.innerWidth - r.right + 8, centerY }
+            ? { side, right: window.innerWidth - r.right + scrollbarW + 8, centerY }
             : { side, left: r.left, centerY }
           return prev && prev.side === next.side && prev.left === next.left && prev.right === next.right && prev.centerY === next.centerY ? prev : next
         })
@@ -2930,9 +2944,13 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       compute()
       window.addEventListener('resize', compute)
       const iv = setInterval(compute, 2000)
-      const area = pianoViewArea()
-      const ro = area !== undefined && typeof ResizeObserver === 'function' ? new ResizeObserver(compute) : null
-      if (ro) ro.observe(area)
+      let observedArea = pianoViewArea()
+      const ro = observedArea !== undefined && typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        const cur = pianoViewArea()
+        if (cur !== undefined && cur !== observedArea) { ro.disconnect(); observedArea = cur; ro.observe(cur) }
+        compute()
+      }) : null
+      if (ro) ro.observe(observedArea)
       return () => { window.removeEventListener('resize', compute); clearInterval(iv); if (ro) ro.disconnect() }
     }, [])
     // 实测根容器布局高度（收拢/展开动画期间 RO 逐帧回调），供整数 top 居中换算。
@@ -3091,13 +3109,34 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     //   的 clientY=0 会永远命中第一条）。
     const delegateToRail = (entry) => {
       try {
-        const nav = document.querySelector(RAIL_SELECTOR)
+        const nav = findOfficialRail()
         if (!nav) return false
         const btns = [...nav.querySelectorAll('button[aria-label]')]
-        const turns = btns
-          .map((b) => { const m = /(\d+)/.exec(b.getAttribute('aria-label') || ''); return m ? Number(m[1]) : null })
-        const idx = turns.indexOf(entry.turn)
-        if (idx < 0) return false
+        const idx = btns.findIndex((b) => railTurnOf(b) === entry.turn)
+        if (idx < 0) {
+          // dsh 0.3.0+ 官方 rail 采用虚拟滚动（@tanstack/react-virtual，仅渲染可视窗口
+          // ±overscan 3）：窗口外远端轮次先按 10px 固定行距滚动 scroller，待渲染出目标
+          // 刻度再 click（有界重试 10×30ms，防长会话远端跳转静默失效）。
+          const scroller = nav.firstElementChild
+          if (!scroller || btns.length === 0) return false
+          const viewH = scroller.clientHeight || 200
+          const totalH = scroller.scrollHeight || 0
+          let target = Math.max(0, (entry.turn - 1) * 10 + 6 - viewH / 2)
+          if (totalH > viewH) target = Math.min(target, totalH - viewH)
+          scroller.scrollTop = target
+          let tries = 0
+          const retry = () => {
+            const b = [...nav.querySelectorAll('button[aria-label]')].find((x) => railTurnOf(x) === entry.turn)
+            if (b) {
+              if (typeof getComputedStyle !== 'function' || getComputedStyle(b).pointerEvents !== 'none') b.click()
+              return
+            }
+            tries += 1
+            if (tries < 10) setTimeout(retry, 30)
+          }
+          setTimeout(retry, 16)
+          return true
+        }
         const targetBtn = btns[idx]
         if (targetBtn && typeof getComputedStyle === 'function' && getComputedStyle(targetBtn).pointerEvents !== 'none') {
           targetBtn.click()
@@ -3884,10 +3923,23 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         .filter((n) => n !== null)
       const onMove = (e) => {
         const rect = railEl.getBoundingClientRect()
-        const st = scroller ? scroller.scrollTop : 0
-        const idx = Math.max(0, Math.round((e.clientY - rect.top + st - 6) / 10))
-        const turns = railTurns()
-        const turn = idx < turns.length ? turns[idx] : null
+        let turn = null
+        let bestDist = Infinity
+        // 0.3.0 虚拟滚动：DOM 只含可视窗口刻度，全局几何索引会错位——直接按指针 Y
+        // 在已渲染刻度按钮的实际矩形中取最近者；取不到再回退旧几何换算。
+        for (const b of railEl.querySelectorAll('button[aria-label]')) {
+          if (typeof b.getBoundingClientRect !== 'function') continue
+          const br = b.getBoundingClientRect()
+          if (!(br.height > 0)) continue
+          const d = Math.abs(e.clientY - (br.top + br.bottom) / 2)
+          if (d < bestDist) { bestDist = d; turn = railTurnOf(b) }
+        }
+        if (turn === null) {
+          const st = scroller ? scroller.scrollTop : 0
+          const idx = Math.max(0, Math.round((e.clientY - rect.top + st - 6) / 10))
+          const turns = railTurns()
+          turn = idx < turns.length ? turns[idx] : null
+        }
         setHoverInfo((prev) => {
           const prevTurn = prev === null ? null : prev.turn
           return prevTurn === turn ? prev : (turn === null ? null : { turn })
@@ -3993,7 +4045,7 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     useEffect(() => (settingsCtrl ? settingsCtrl.subscribe(() => force((n) => n + 1)) : undefined), [settingsCtrl])
     useEffect(() => {
       const find = () => {
-        const nav = document.querySelector(RAIL_SELECTOR)
+        const nav = findOfficialRail()
         setRailEl((prev) => (prev === nav || (prev === null && nav === null) ? prev : nav))
       }
       find()

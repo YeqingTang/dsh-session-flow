@@ -36,7 +36,7 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": ">=0.1.2-rc.1 <0.3.0"
+    "dsh": ">=0.1.2-rc.1 <0.4.0"
   },
   "dsh": {
     "bundle": {
@@ -61,9 +61,10 @@
         "0.1.7-alpha.2": "compatible",
         "0.1.7-rc.2": "compatible",
         "0.2.0-rc.2": "compatible",
-        "0.2.1-rc.2": "compatible"
+        "0.2.1-rc.2": "compatible",
+        "0.3.0-rc.1": "compatible"
       },
-      "dsh": ">=0.1.2-rc.1 <0.3.0"
+      "dsh": ">=0.1.2-rc.1 <0.4.0"
     }
   },
   "dependencies": {
@@ -71,10 +72,9 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-client-connection": ">=0.1.2-rc.1 <0.3.0",
-    "@deepseek-ai/dsh-client-runtime": ">=0.1.2-rc.1 <0.3.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "@deepseek-ai/dsh-client-connection": ">=0.1.2-rc.1 <0.4.0",
+    "react": ">=18.2.0 <20.0.0",
+    "react-dom": ">=18.2.0 <20.0.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

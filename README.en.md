@@ -14,7 +14,7 @@ Restructures DSH session message streams into a **foldable information flow with
 | Turn rail | Cross-session full-text search |
 |---|---|
 | ![Turn rail](assets/screenshots/turn-rail.png) | ![Cross-session full-text search](assets/screenshots/fulltext-search.png) |
-| Turn navigation on the left of the Chat tab: collapsed dashes ⇄ expanded cards, one-click jump | Free text in the overview triggers full-text mode: recall across workspaces, hits jump & locate |
+| Edge turn navigation on the Chat tab: collapsed dashes ⇄ expanded cards, one-click jump (auto-docks right when the official rail sits on the left) | Free text in the overview triggers full-text mode: recall across workspaces, hits jump & locate |
 
 | Dock details right | Folded detail view |
 |---|---|
@@ -37,7 +37,7 @@ Restructures DSH session message streams into a **foldable information flow with
 | Health monitor | Four-level classification: active / tool-running / quiet / likely stalled; overview badges + detail live bar |
 | Header health chip | Next to the mode label in the session header; a vertical bar that expands into a status card on hover, click to open detail |
 | Session Flow tab | Embedded tab on the native conversation page, cross-navigates with the workbench |
-| Turn rail | Turn jumps on the left of the Chat tab (Chat tab only) |
+| Turn rail | Turn jumps at the Chat tab edge (Chat tab only; auto-avoids the official turn rail) |
 | Cross-session full-text search | Content-level recall, hits jump into the Session Flow tab and locate |
 | Dock details right | Side-by-side with the main conversation |
 | Cache management | View & clean index/timeline caches (never touches DSH data) |
@@ -58,7 +58,7 @@ Requirements: DSH Web GUI (latest stable); Node.js ≥ 22.19 (built-in zstd deco
 
 - **Overview**: sidebar "Session Flow" → all session cards. Search supports `tool:` / `file:` / `err:` prefixes; free text of ≥2 characters additionally triggers cross-session full-text search.
 - **Detail**: click a card. Turns are folded by default — click a turn header to expand; the four-tab navigation locates entries; the header offers LLM summary, ZIP export, dock right, and lineage.
-- **Native conversation page**: the "Session Flow" tab reviews the current session in place; the turn rail on the Chat tab jumps to any turn; hover the title for ✎ rename (synced with the official title in real time).
+- **Native conversation page**: the "Session Flow" tab reviews the current session in place; the edge turn rail on the Chat tab jumps to any turn (auto-docks to the right when DSH 0.3.0+ moves the official rail left, and returns left when the official rail is hidden); hover the title for ✎ rename (synced with the official title in real time).
 - **Health status**: the health chip right of the mode label in the header (vertical bar: green = active / amber = tool running / red = likely stalled) expands on hover; click to open the Session Flow detail. Overview cards and the live bar show the same badges.
 - **Live**: click "Live" on a running session, auto-refresh every 3 seconds.
 

@@ -438,6 +438,8 @@ import { VIEW_SELECTOR, ACTIVE_ATTR } from './shared.js'
     // 隐藏则立即（无延迟）。
     `.pk-detail{position:absolute;left:0;top:0;width:264px;max-height:calc(60vh - 40px);display:flex;flex-direction:column;gap:6px;background:color-mix(in srgb,var(--dsw-alias-bg-base,#fff) 76%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--dsw-alias-border-l2,#e4e6eb);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:10px 12px;z-index:6;overflow:hidden;opacity:1;transform:translateX(0);transition:opacity .18s ease .28s,transform .24s cubic-bezier(.25,1.1,.4,1) .28s,visibility .24s .28s}`,
     `.pk-detail.hidden{opacity:0;transform:translateX(14px);visibility:hidden;pointer-events:none;transition:opacity .18s ease,transform .24s cubic-bezier(.25,1.1,.4,1),visibility .24s}`,
+    // 右侧停靠（0.3.0 官方 rail 左置时避让）：详情卡向左侧滑出，收拢动画镜像。
+    `[data-dsh-piano-keys][data-side="right"] .pk-detail.hidden{transform:translateX(-14px)}`,
     `.pk-detailHead{flex:none;font-size:10.5px;font-weight:700;color:var(--dsw-alias-label-secondary,#666);font-family:ui-monospace,Consolas,monospace;letter-spacing:.2px}`,
     `.pk-detailMeta{flex:none;margin:3px 0 2px}`,
     // 面板内容随条目切换：新内容从右轻滑入（key 变化重新挂载触发 animation）。

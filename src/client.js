@@ -2797,6 +2797,7 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // viewArea 在滚动场景下 rect 是「内容全尺寸」（如 y=-25687, h=26823），用它定位会把
   // 竖条甩到视口外（实测踩坑）。scrollBody 才有正确的视口内矩形。
   // 优先级：scrollBody（滚动容器）→ viewArea（仅无 scrollBody 时兜底）。
+  const RAIL_SELECTOR = 'nav[aria-label="轮次导航"], nav[aria-label="Turn navigation"]'
   function pianoViewArea() {
     const col = document.querySelector(CONVERSATION_SELECTOR)
     if (col === null) return undefined
@@ -2891,7 +2892,10 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     const detailIdxRef = useRef(null)
 
     // 定位自管理：垂直居中悬浮于会话内容区（scrollBody 矩形中心 + translateY(-50%)）。
-    const [pos, setPos] = useState(null) // {left, top(区中心)}
+    // dsh 0.3.0+ 官方 TurnNavigator 移至左缘（left:12px; width:28px，同为中心悬浮）：
+    // 左侧可见官方 rail 时本悬浮条自动改停右缘（向右锚定、hover 向左展开、避开滚动条
+    // gutter），不再与官方刻度及预览卡叠在一起；官方 rail 隐藏/缺席/窄容器自隐时回左缘。
+    const [pos, setPos] = useState(null) // {side:'left'|'right', left?, right?, top(区中心)}
     useEffect(() => {
       return () => {
         const lock = collapseLockRef.current
@@ -2907,12 +2911,27 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         if (r.width === 0 && r.height === 0) return
         const seat = area.querySelector('[data-composer-seat]')
         const seatH = seat ? seat.getBoundingClientRect().height : 0
-        setPos({ left: r.left, top: r.top + Math.max(0, r.height - seatH) / 2 })
+        let side = 'left'
+        const nav = document.querySelector(RAIL_SELECTOR)
+        if (nav !== null) {
+          const nr = nav.getBoundingClientRect()
+          if (nr.width > 0 && nr.height > 0 && nr.left < r.left + r.width / 2) side = 'right'
+        }
+        const top = r.top + Math.max(0, r.height - seatH) / 2
+        setPos((prev) => {
+          const next = side === 'right'
+            ? { side, right: window.innerWidth - r.right + 8, top }
+            : { side, left: r.left, top }
+          return prev && prev.side === next.side && prev.left === next.left && prev.right === next.right && prev.top === next.top ? prev : next
+        })
       }
       compute()
       window.addEventListener('resize', compute)
       const iv = setInterval(compute, 2000)
-      return () => { window.removeEventListener('resize', compute); clearInterval(iv) }
+      const area = pianoViewArea()
+      const ro = area !== undefined && typeof ResizeObserver === 'function' ? new ResizeObserver(compute) : null
+      if (ro) ro.observe(area)
+      return () => { window.removeEventListener('resize', compute); clearInterval(iv); if (ro) ro.disconnect() }
     }, [])
 
     // 订阅会话列表变化：切换会话（current 变化）→ 重渲染刷新条目。
@@ -3051,20 +3070,26 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       return null
     }
 
-    // 未加载轮次 → 委托官方轮次导航引擎（v0.1.2+ 吸收官方独有能力）：合成 click
-    // 命中目标刻度，官方 navigate 自动加载未载入页并跳转（其引擎含 busy 态/加载锚定，
-    // 优于我们的「只提示」）。合成事件 clientY 按官方 itemAtPointer 几何反解
-    // （offset = clientY - rect.top + scrollTop - 6 = idx*10）；官方处理挂在 nav 的
-    // onClick 且只读 event.clientY，与事件落在哪个子元素无关（刻度按钮
-    // pointer-events:none，不能直接 btn.click()——clientY=0 会误算成第一条）。
+    // 未加载轮次 → 委托官方轮次导航引擎（含 busy 态/自动加载未载入页并跳转）：
+    // - dsh 0.3.0+：TurnNavigator 每个刻度按钮自持 onClick(item)（pointer-events:auto），
+    //   直接 btn.click() 即按条目精确导航；
+    // - dsh ≤0.2.x：刻度按钮 pointer-events:none，nav.onClick 按 clientY 反解条目，
+    //   须合成 MouseEvent 并按 itemAtPointer 几何反解 clientY（M10：直接 btn.click()
+    //   的 clientY=0 会永远命中第一条）。
     const delegateToRail = (entry) => {
       try {
         const nav = document.querySelector(RAIL_SELECTOR)
         if (!nav) return false
-        const turns = [...nav.querySelectorAll('button[aria-label]')]
+        const btns = [...nav.querySelectorAll('button[aria-label]')]
+        const turns = btns
           .map((b) => { const m = /(\d+)/.exec(b.getAttribute('aria-label') || ''); return m ? Number(m[1]) : null })
         const idx = turns.indexOf(entry.turn)
         if (idx < 0) return false
+        const targetBtn = btns[idx]
+        if (targetBtn && typeof getComputedStyle === 'function' && getComputedStyle(targetBtn).pointerEvents !== 'none') {
+          targetBtn.click()
+          return true
+        }
         const rect = nav.getBoundingClientRect()
         const scroller = nav.firstElementChild
         const st = scroller ? scroller.scrollTop : 0
@@ -3338,8 +3363,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     // detailIdx 镜像同步（供 deps [] 的过渡监听闭包读取当前值）。
     useEffect(() => { detailIdxRef.current = detailIdx }, [detailIdx])
 
+    const isRight = pos !== null && pos.side === 'right'
     const rootStyle = pos === null ? { display: 'none' } : {
-      left: pos.left + 'px',
+      ...(isRight ? { right: pos.right + 'px' } : { left: pos.left + 'px' }),
       top: pos.top + 'px',
       transform: 'translateY(-50%)',
       display: hidden ? 'none' : undefined,
@@ -3356,12 +3382,15 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       if (el instanceof Element) {
         const r = el.getBoundingClientRect()
         const topV = Math.min(r.top, Math.max(4, window.innerHeight - 320))
-        detailPos = { left: r.right - rootRect.left + 8, top: topV - rootRect.top }
+        const detailLeft = isRight
+          ? Math.max(8 - rootRect.left, r.left - rootRect.left - 264 - 8)
+          : r.right - rootRect.left + 8
+        detailPos = { left: detailLeft, top: topV - rootRect.top }
       }
     }
 
     return h('div', {
-      'data-dsh-piano-keys': '', ref: rootRef, style: rootStyle,
+      'data-dsh-piano-keys': '', 'data-side': pos !== null ? pos.side : undefined, ref: rootRef, style: rootStyle,
       onPointerEnter: () => {
         // 进入锁（hover-guard 120ms）：快速路过收拢条零动画零闪动；驻留后照常展开。
         armCollapseLock(120, 'enter')
@@ -3763,7 +3792,6 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // aria-label（跳转到第 N 轮 / Jump to turn N）提取，索引↔turn 精确映射，不依赖
   // 「index+1 == turn」假设。官方 navigate 引擎（含未载入轮次自动加载跳转）原样保留，
   // 我们不拦截点击。
-  const RAIL_SELECTOR = 'nav[aria-label="轮次导航"], nav[aria-label="Turn navigation"]'
   function RailEnhancer(props) {
     const { sessions, railEl, onOpenWorkbench } = props
     const [turnData, setTurnData] = useState([]) // [{turn, preview, conclusion, tools, errors}]

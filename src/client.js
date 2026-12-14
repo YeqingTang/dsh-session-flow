@@ -419,15 +419,16 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // ── v0.1.2 兼容（三）：session RPC 双面适配器 ─────────────────────
   // 新面：ctx.remote.session.*（inject 需声明 remote/remote.session，否则代理抛
   // 「cannot get property remote.session without inject」）；信封顶层 {ok,value}；
-  // history 改名 page({address, maxMessages,...}) → {records, hasMore}；rename/list
-  // 仍在。旧面：connection.api.sessions.*（{result:{ok,value}}；subagents.history）。
+  // history 改名 page({address, maxMessages,...}) → {records, hasMore}，0.3.0+ 正名
+  // 为 events（page 标记 @deprecated，同参同返回，优先 events、按方法存在性回退 page）；
+  // rename/list 仍在。旧面：connection.api.sessions.*（{result:{ok,value}}；subagents.history）。
   // apply 时探测（ctx.get('remote') 旧宿主抛错 → 回退旧面）。
   const sfRemoteRef = { current: null }
   const sfBuildRemote = (ctx, connection) => {
     try {
       const remote = ctx && typeof ctx.get === 'function' ? ctx.get('remote') : null
       const sess = remote && remote.session
-      if (sess && typeof sess.page === 'function') {
+      if (sess && (typeof sess.events === 'function' || typeof sess.page === 'function')) {
         // 宿主硬校验：throughSeq > 日志 cursor 直接 gateway/bad-request——不存在
         // 「取最新」的大数哨兵。cursor 来源 = list items[].projections.asOfSeq
         //（投影截至 seq，恒 ≤ 真实日志 cursor，安全）。2s TTL 缓存防探测并发打爆 list。
@@ -446,16 +447,19 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
           async pageBySession(sessionId, maxMessages) {
             const throughSeq = await cursorOf(sessionId)
             if (throughSeq < 0) return undefined
-            const r = await sess.page({ address: { kind: 'session', sessionId }, throughSeq, maxMessages })
+            const req = { address: { kind: 'session', sessionId }, throughSeq, maxMessages }
+            const r = typeof sess.events === 'function' ? await sess.events(req) : await sess.page(req)
             return r && r.ok ? r.value : undefined
           },
           async pageBySub(parentSessionId, childSessionId, mode, maxMessages) {
             const throughSeq = await cursorOf(childSessionId)
             if (throughSeq < 0) return undefined
-            const r = await sess.page({ address: { kind: 'subagent', parentSessionId, childSessionId, mode }, throughSeq, maxMessages })
+            const req = { address: { kind: 'subagent', parentSessionId, childSessionId, mode }, throughSeq, maxMessages }
+            const r = typeof sess.events === 'function' ? await sess.events(req) : await sess.page(req)
             return r && r.ok ? r.value : undefined
           },
           async listSessions() { if (typeof sess.list !== 'function') return undefined; const r = await sess.list({}); return r && r.ok ? r.value : undefined },
+          async listItems() { if (typeof sess.list !== 'function') return undefined; const r = await sess.list({}); return r && r.ok && r.value && Array.isArray(r.value.items) ? r.value.items : undefined },
           canRename: typeof sess.rename === 'function',
           async rename(sessionId, title) { const r = await sess.rename({ sessionId, title }); return r && r.ok && r.value && typeof r.value.title === 'string' ? r.value.title : undefined },
         }
@@ -1360,8 +1364,35 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // ── 血缘树视图（M4）───────────────────────────────────────────────
   // props: { sessionId, connection, onBack }
   // 数据双通道：离线档案树（parentSession 链接，host lineage 方法）+ 运行时实时树
-  // （subagents.list 递归，在线子代理）。节点详情：离线 get 优先，回退运行时
+  // （0.1.5+ 经 remote.session.list 过滤子代理；≤0.1.4 回退 subagents.list 递归）。
+  // 节点详情：离线 get 优先，回退运行时
   // subagents.history → host derive 桥接 → 复用 TimelineTurns 折叠渲染。
+  // 从 session.list 的扁平 items 构建子代理树：必须同时核对 parentSessionId 与
+  // 子代理身份（origin === 'subagent' 或 projections.values.subagent != null），
+  // 排除 origin 为 'side' / 'rewind' 的普通 fork；seen 防异常数据成环。
+  const buildSubagentTreeFromItems = (items, parentId, seen) => {
+    if (!Array.isArray(items) || seen.has(parentId)) return []
+    const nextSeen = new Set(seen)
+    nextSeen.add(parentId)
+    const nodes = []
+    for (const x of items) {
+      if (!x || typeof x.sessionId !== 'string' || x.sessionId === parentId || nextSeen.has(x.sessionId)) continue
+      if (x.parentSessionId !== parentId) continue
+      const identity = x.projections && x.projections.values ? x.projections.values.subagent : null
+      const isSub = x.origin === 'subagent' || (identity !== null && identity !== undefined)
+      if (!isSub) continue
+      const children = buildSubagentTreeFromItems(items, x.sessionId, nextSeen)
+      nodes.push({
+        id: x.sessionId,
+        label: (identity && identity.label) || x.title || null,
+        mode: (identity && identity.mode) || 'one-shot',
+        activity: x.running === true ? 'running' : 'ended',
+        parentId,
+        children,
+      })
+    }
+    return nodes
+  }
   function LineageView(props) {
     const { sessionId, connection, initialSelectId } = props
     const [offline, setOffline] = useState(null)
@@ -1401,18 +1432,29 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       api('lineage', { sessionId }).then((json) => {
         if (alive && json && json.ok) setOffline(json)
       }).catch(() => {})
-      if (connection !== undefined) {
+      const remote = sfRemoteRef.current
+      const canRemoteList = remote !== null && typeof remote.listItems === 'function'
+      const canLegacySubs = connection !== undefined && connection !== null
+        && connection.api && connection.api.subagents && typeof connection.api.subagents.list === 'function'
+      if (canRemoteList || canLegacySubs) {
         setLiveState('loading')
         const buildLiveTree = async (parentId) => {
-          const resp = await connection.api.subagents.list({ parentSessionId: parentId })
-          if (!resp || !resp.result || !resp.result.ok) return []
-          const entries = (resp.result.value && resp.result.value.entries || []).filter((e) => e.kind === 'child')
-          const nodes = []
-          for (const e of entries) {
-            const children = e.hasChildren ? await buildLiveTree(e.id) : []
-            nodes.push({ id: e.id, label: e.label || null, mode: e.mode, activity: e.activity, parentId, children })
+          if (canRemoteList) {
+            const items = await remote.listItems()
+            if (Array.isArray(items)) return buildSubagentTreeFromItems(items, parentId, new Set())
           }
-          return nodes
+          if (canLegacySubs) {
+            const resp = await connection.api.subagents.list({ parentSessionId: parentId })
+            if (!resp || !resp.result || !resp.result.ok) return []
+            const entries = (resp.result.value && resp.result.value.entries || []).filter((e) => e.kind === 'child')
+            const nodes = []
+            for (const e of entries) {
+              const children = e.hasChildren ? await buildLiveTree(e.id) : []
+              nodes.push({ id: e.id, label: e.label || null, mode: e.mode, activity: e.activity, parentId, children })
+            }
+            return nodes
+          }
+          return []
         }
         buildLiveTree(sessionId).then((nodes) => {
           if (alive) { setLive(nodes); setLiveState('ready') }

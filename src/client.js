@@ -1576,6 +1576,12 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   function SessionFlowDetail(props) {
     const { session } = props
     const [state, setState] = useState({ phase: 'loading', error: null, data: null })
+    // 右栏服务晚绑定时 dockSupported 会在 apply 后翻转为 true——订阅 dockBridge
+    // 让「并入右栏」按钮即时从禁用恢复可用（不依赖其他 state 碰巧重渲）。
+    const dockAvailable = useSyncExternalStore(
+      (fn) => { dockBridge.listeners.add(fn); return () => dockBridge.listeners.delete(fn) },
+      () => dockBridge.available === true,
+    )
     // 折叠状态：键集合，has(key) = 折叠。turn-N / tool-<callId> / msg-<seq>
     const [collapsed, setCollapsed] = useState(() => new Set())
     const collapsedInit = useRef(false)
@@ -2110,13 +2116,13 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         // 按钮禁用并提示（不再「点了没反应」）。
         h('button', {
           className: 'sf-btn',
-          disabled: dockSupported === false,
+          disabled: !dockAvailable,
           onClick: () => {
             if (dockBridge.controller) dockBridge.controller.open()
             // 只有真的并入成功才切回对话标签——否则点了没反应还把人从中栏踢走。
             if (props.embedded && dockBridge.open) activateChatTab()
           },
-          title: dockSupported === false ? STR.dockUnavailable : STR.dockHint,
+          title: !dockAvailable ? STR.dockUnavailable : STR.dockHint,
         }, STR.dock),
         // M6 实时通道：进行中会话可实时查看（sessions.history → derive → 折叠视图）。
         props.connection !== undefined && h('button', {
@@ -2707,8 +2713,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
   // 曾用模块闭包 const dockState，热重载后新 apply 闭包访问不到 → ReferenceError 踩坑）。
   const dockBridge = (typeof window !== 'undefined' && window.__dshSessionFlowDock__) ||
     (typeof window !== 'undefined'
-      ? (window.__dshSessionFlowDock__ = { open: false, listeners: new Set(), controller: null })
-      : { open: false, listeners: new Set(), controller: null })
+      ? (window.__dshSessionFlowDock__ = { open: false, available: false, listeners: new Set(), controller: null })
+      : { open: false, available: false, listeners: new Set(), controller: null })
+  dockBridge.available = dockBridge.available === true
   // 并入右栏能力探测（dsh 0.2.x 布局重构）：旧实现依赖官方 details 列
   // （layout.openDetails / closeDetails + 官方 'details' 槽位，来自 web-all 的详情面板）。
   // 0.2.x 三层布局换成左侧栏 + 会话区 + 右侧栏（无 details 列、无该槽位、无 openDetails）
@@ -4293,34 +4300,56 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       //  ② dsh ≤ 0.1.4 + web-all：沿用旧 details 槽位 + layout.openDetails/closeDetails
       //     动态占用（并入期间打 data-dsh-dock-active + 150ms 守护重开列）。
       // 两代都不可用 → 「并入右栏」入口禁用并提示（不再是「点了没反应」）。
+      // dsh 0.3.0-rc.1 起右侧栏在 apply 之后才 provide（M21）：禁止一次性 ctx.get
+      // 后永久缓存 false——改为 ctx.inject 响应式注册/清理 + 点击时 ensureRightbar()
+      // 幂等兜底；sidebarRight 不放进顶层硬 inject，无右栏组合仍能启动。
       const DOCK_KIND = 'session-flow'
       const DOCK_ID = 'dsh-session-flow'
       const layout = ctx.get('layout')
       let sidebarRight = null
       let sidebarRightTabs = null
-      try { sidebarRight = ctx.get('sidebarRight') } catch (e) {}
-      try { sidebarRightTabs = ctx.get('sidebarRightTabs') } catch (e) {}
-      const rightbarAvailable = sidebarRight !== null && sidebarRight !== undefined
-        && typeof sidebarRight.openTab === 'function'
-        && sidebarRightTabs !== null && sidebarRightTabs !== undefined
-        && typeof sidebarRightTabs.register === 'function'
       const detailsAvailable = layout !== undefined && layout !== null && typeof layout.openDetails === 'function'
-      dockSupported = rightbarAvailable || detailsAvailable
       let detailsRegistration = null
       let detailsGuard = null
       let dockTypeDispose = null
       let dockBodyDispose = null
+      const notifyDock = () => { for (const fn of dockBridge.listeners) fn() }
+      const setDockSupported = (on) => {
+        const next = on === true
+        if (dockSupported === next && dockBridge.available === next) return
+        dockSupported = next
+        dockBridge.available = next
+        notifyDock()
+      }
+      setDockSupported(detailsAvailable)
       const setDockActive = (on) => {
         try {
           if (on) document.documentElement.setAttribute('data-dsh-dock-active', '')
           else document.documentElement.removeAttribute('data-dsh-dock-active')
         } catch (e) {}
       }
-
-      // 新路径：page 类型 + tab body（apply 时只登记能力，不占列、不可见；open 才开标签页）。
-      if (rightbarAvailable) {
+      /** 退出并入：只回落插件侧状态——标签页本身由 DockTabBody 的 tab.actions.close() 关。 */
+      const resetDock = () => {
+        if (!dockBridge.open) return
+        dockBridge.open = false
+        notifyDock()
+      }
+      // 新路径：page 类型 + tab body（注册时只登记能力，不占列、不可见；open 才开标签页）。
+      // 幂等：已注册直接返回服务对；注册失败清理半截状态并返回 null。
+      const ensureRightbar = () => {
+        if (dockTypeDispose !== null && sidebarRight !== null) return { sidebarRight, sidebarRightTabs }
+        let sr = null
+        let srt = null
+        try { sr = ctx.get('sidebarRight') } catch (e) {}
+        try { srt = ctx.get('sidebarRightTabs') } catch (e) {}
+        if (!sr || typeof sr.openTab !== 'function' || !srt || typeof srt.register !== 'function') {
+          sidebarRight = null
+          sidebarRightTabs = null
+          return null
+        }
+        let typeDisp = null
         try {
-          dockTypeDispose = sidebarRightTabs.register({
+          typeDisp = srt.register({
             id: DOCK_ID,
             kind: DOCK_KIND,
             // 站外类型用 extension 段位（可覆盖同 kind 的 builtin）。
@@ -4330,11 +4359,13 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
           })
         } catch (error) {
           console.error('[dsh-session-flow] sidebarRight tab type registration failed:', error)
-          dockTypeDispose = null
+          return null
         }
-        if (dockTypeDispose !== null && slots !== undefined && typeof slots.inject === 'function') {
+        if (typeof typeDisp !== 'function') typeDisp = () => {}
+        let bodyDisp = null
+        if (slots !== undefined && typeof slots.inject === 'function') {
           try {
-            dockBodyDispose = slots.inject('sidebar.right.pane.tab', () => slots.register({
+            bodyDisp = slots.inject('sidebar.right.pane.tab', () => slots.register({
               name: 'sidebar.right.pane.tab',
               key: DOCK_ID,
             }, (props) => h(DockTabBody, {
@@ -4345,9 +4376,38 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
             })))
           } catch (error) {
             console.error('[dsh-session-flow] sidebarRight tab body registration failed:', error)
-            dockBodyDispose = null
+            try { typeDisp() } catch (e) {}
+            return null
           }
         }
+        sidebarRight = sr
+        sidebarRightTabs = srt
+        dockTypeDispose = typeDisp
+        dockBodyDispose = typeof bodyDisp === 'function' ? bodyDisp : () => {}
+        setDockSupported(true)
+        return { sidebarRight, sidebarRightTabs }
+      }
+      const teardownRightbar = () => {
+        if (dockBodyDispose) {
+          try { dockBodyDispose() } catch (e) {}
+          dockBodyDispose = null
+        }
+        if (dockTypeDispose) {
+          try { dockTypeDispose() } catch (e) {}
+          dockTypeDispose = null
+        }
+        sidebarRight = null
+        sidebarRightTabs = null
+        resetDock()
+        setDockSupported(detailsAvailable)
+      }
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['sidebarRight', 'sidebarRightTabs'], () => {
+          ensureRightbar()
+          return teardownRightbar
+        })
+      } else {
+        ensureRightbar()
       }
 
       // M12×aionui：官方 details 把手在 5 轨 grid 下的位置补偿已由上游
@@ -4386,13 +4446,6 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
           }
         }
       }
-      dockBridge.available = dockSupported
-      /** 退出并入：只回落插件侧状态——标签页本身由 DockTabBody 的 tab.actions.close() 关。 */
-      const resetDock = () => {
-        if (!dockBridge.open) return
-        dockBridge.open = false
-        for (const fn of dockBridge.listeners) fn()
-      }
       dockBridge.controller = {
         getSnapshot: () => ({ open: dockBridge.open, available: dockBridge.available }),
         subscribe: (fn) => {
@@ -4401,13 +4454,13 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
         },
         open: () => {
           if (dockBridge.open) return
-          if (rightbarAvailable) {
+          if (ensureRightbar()) {
             dockBridge.open = true
             try { sidebarRight.openTab(DOCK_KIND) } catch (error) {
               console.error('[dsh-session-flow] sidebarRight.openTab failed:', error)
               dockBridge.open = false
             }
-            for (const fn of dockBridge.listeners) fn()
+            notifyDock()
             return
           }
           if (detailsAvailable) {
@@ -4417,18 +4470,16 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
             if (detailsGuard === null) {
               detailsGuard = setInterval(() => { ensureColumn() }, 150)
             }
-            for (const fn of dockBridge.listeners) fn()
+            notifyDock()
             return
           }
           console.warn('[dsh-session-flow] 并入右栏不可用：缺少 sidebarRight/sidebarRightTabs 与 layout.openDetails（需 dsh ≥ 0.1.5 右栏标签页体系，或旧 details 列）')
         },
         close: () => {
-          if (rightbarAvailable) { resetDock(); return }
           if (!dockBridge.open) return
-          dockBridge.open = false
+          resetDock()
           syncDetails()
           if (detailsGuard !== null) { clearInterval(detailsGuard); detailsGuard = null }
-          for (const fn of dockBridge.listeners) fn()
         },
       }
       syncDetails()
@@ -4473,14 +4524,7 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
 
       const teardown = () => {
         // M12：卸载时注销右栏 tab body 与 page 类型（新路径）+ 旧 details 槽位占用/关列/清守护。
-        if (dockBodyDispose) {
-          try { dockBodyDispose() } catch (e) {}
-          dockBodyDispose = null
-        }
-        if (dockTypeDispose) {
-          try { dockTypeDispose() } catch (e) {}
-          dockTypeDispose = null
-        }
+        teardownRightbar()
         if (detailsRegistration) {
           try { detailsRegistration() } catch (e) {}
           detailsRegistration = null

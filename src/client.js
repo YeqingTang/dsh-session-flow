@@ -3365,7 +3365,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
 
     const isRight = pos !== null && pos.side === 'right'
     const rootStyle = pos === null ? { display: 'none' } : {
-      ...(isRight ? { right: pos.right + 'px' } : { left: pos.left + 'px' }),
+      // 基础样式表带 left:0——右侧模式必须显式 left:'auto'，否则 LTR 下 fixed
+      // 同时有 left/right 时 left 胜出，整条会被钉回视口最左侧 x=0（实测踩坑）。
+      ...(isRight ? { left: 'auto', right: pos.right + 'px' } : { left: pos.left + 'px', right: 'auto' }),
       top: pos.top + 'px',
       transform: 'translateY(-50%)',
       display: hidden ? 'none' : undefined,

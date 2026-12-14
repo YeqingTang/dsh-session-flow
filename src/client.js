@@ -3384,10 +3384,12 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       if (el instanceof Element) {
         const r = el.getBoundingClientRect()
         const topV = Math.min(r.top, Math.max(4, window.innerHeight - 320))
-        const detailLeft = isRight
-          ? Math.max(8 - rootRect.left, r.left - rootRect.left - 264 - 8)
-          : r.right - rootRect.left + 8
-        detailPos = { left: detailLeft, top: topV - rootRect.top }
+        // 右侧停靠：用 right 锚定让详情卡右缘恒在键卡左缘左侧 8px（不再按 264px
+        // 硬算左缘——content-box/padding/滚动条会让实际宽度超出 264px 而压住键卡）；
+        // 同样须显式 left:'auto' 覆盖样式表 .pk-detail{left:0}，防 LTR 过约束。
+        detailPos = isRight
+          ? { left: 'auto', right: (rootRect.right - r.left + 8) + 'px', top: topV - rootRect.top }
+          : { left: (r.right - rootRect.left + 8) + 'px', right: 'auto', top: topV - rootRect.top }
       }
     }
 

@@ -363,7 +363,7 @@ import { VIEW_SELECTOR, ACTIVE_ATTR } from './shared.js'
     // 只显示【当前会话】的对话轮次（用户消息），不跨会话/不跨工作区；
     // DOM 锚点驱动（data-time-hover-root，dsh-navbar 同款，零 RPC）。
     // 形态：默认收拢为一列短横条（胶囊线，极简不占空间），悬浮/聚焦展开为文字条目卡；
-    // 垂直居中悬浮于会话内容区中间（top 由组件算区中心 + translateY(-50%)）。
+    // 垂直居中悬浮于会话内容区中间（top 由组件按区中心与实测根高取整计算，避免半像素文字模糊）。
     // 动画体系：一切组件的产生/消失都有「来源与目标」——display 硬切全部改为
     // transform/opacity/max-height 过渡（实测踩坑：display 切换无动画、视觉突兀）。
     `[data-dsh-piano-keys]{position:fixed;left:0;top:50%;width:32px;max-height:60vh;z-index:15;display:flex;flex-direction:column;padding:0 0 8px;font-family:var(--dsw-font-family,inherit);transition:width .26s cubic-bezier(.3,1.15,.4,1)}`,

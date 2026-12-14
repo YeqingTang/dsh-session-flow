@@ -2891,7 +2891,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     // detailIdx 镜像：过渡监听 effect（deps []）闭包里读取当前值，避免读到旧 state。
     const detailIdxRef = useRef(null)
 
-    // 定位自管理：垂直居中悬浮于会话内容区（scrollBody 矩形中心 + translateY(-50%)）。
+    // 定位自管理：垂直居中悬浮于会话内容区（整数像素 top，禁用根 translateY(-50%)——
+    // 奇数根高或小数带中心会产生 .5px 偏移，使 will-change/backdrop-filter 合成层里的
+    // 文字被双线性插值发糊；改为实测根高后 Math.round(centerY - rootH/2)，逐帧整数对齐）。
     // dsh 0.3.0+ 官方 TurnNavigator 移至左缘（left:12px; width:28px，同为中心悬浮）：
     // 左侧可见官方 rail 时本悬浮条自动改停右缘（向右锚定、hover 向左展开、避开滚动条
     // gutter），不再与官方刻度及预览卡叠在一起；官方 rail 隐藏/缺席/窄容器自隐时回左缘。
@@ -2917,12 +2919,12 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
           const nr = nav.getBoundingClientRect()
           if (nr.width > 0 && nr.height > 0 && nr.left < r.left + r.width / 2) side = 'right'
         }
-        const top = r.top + Math.max(0, r.height - seatH) / 2
+        const centerY = r.top + Math.max(0, r.height - seatH) / 2
         setPos((prev) => {
           const next = side === 'right'
-            ? { side, right: window.innerWidth - r.right + 8, top }
-            : { side, left: r.left, top }
-          return prev && prev.side === next.side && prev.left === next.left && prev.right === next.right && prev.top === next.top ? prev : next
+            ? { side, right: window.innerWidth - r.right + 8, centerY }
+            : { side, left: r.left, centerY }
+          return prev && prev.side === next.side && prev.left === next.left && prev.right === next.right && prev.centerY === next.centerY ? prev : next
         })
       }
       compute()
@@ -2932,6 +2934,17 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       const ro = area !== undefined && typeof ResizeObserver === 'function' ? new ResizeObserver(compute) : null
       if (ro) ro.observe(area)
       return () => { window.removeEventListener('resize', compute); clearInterval(iv); if (ro) ro.disconnect() }
+    }, [])
+    // 实测根容器布局高度（收拢/展开动画期间 RO 逐帧回调），供整数 top 居中换算。
+    const [rootHeight, setRootHeight] = useState(0)
+    useEffect(() => {
+      const el = rootRef.current
+      if (el === null || typeof ResizeObserver === 'undefined') return undefined
+      const sync = () => { const h = el.offsetHeight; setRootHeight((prev) => (prev === h ? prev : h)) }
+      sync()
+      const ro = new ResizeObserver(sync)
+      ro.observe(el)
+      return () => ro.disconnect()
     }, [])
 
     // 订阅会话列表变化：切换会话（current 变化）→ 重渲染刷新条目。
@@ -3188,7 +3201,9 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
       if (list === null || list.children.length < 2) return
       const pitch = list.children[1].offsetTop - list.children[0].offsetTop
       if (!(pitch > 0)) return
-      list.style.transform = 'translate3d(0,' + (-(displayPosRef.current - renderStartRef.current) * pitch).toFixed(2) + 'px,0)'
+      const rawShift = -(displayPosRef.current - renderStartRef.current) * pitch
+      const shiftY = Math.abs(rawShift) < 0.005 ? 0 : Math.round(rawShift * 100) / 100
+      list.style.transform = 'translate3d(0,' + shiftY + 'px,0)'
       // strip 高度显式管理：clipper 脱流后 strip 不能靠内容撑高（塌缩=整条消失）。
       // 纯内容高 = 可见行数 × 实测行距 − 间隙（12×35−5=415 / 12×9−5=103）；呼吸
       // 在 strip 外（head 下边距 8 + 根下内边距 8）；键高动画期间 RO 逐帧跟随。
@@ -3364,18 +3379,19 @@ window.__ModuleLoader__.load({ id: 'dsh-session-flow', factory: (require) => {
     useEffect(() => { detailIdxRef.current = detailIdx }, [detailIdx])
 
     const isRight = pos !== null && pos.side === 'right'
+    const liveRootH = rootRef.current !== null && rootRef.current.offsetHeight > 0 ? rootRef.current.offsetHeight : rootHeight
+    const snappedTop = pos === null ? 0 : Math.round(pos.centerY - liveRootH / 2)
     const rootStyle = pos === null ? { display: 'none' } : {
       // 基础样式表带 left:0——右侧模式必须显式 left:'auto'，否则 LTR 下 fixed
       // 同时有 left/right 时 left 胜出，整条会被钉回视口最左侧 x=0（实测踩坑）。
       ...(isRight ? { left: 'auto', right: pos.right + 'px' } : { left: pos.left + 'px', right: 'auto' }),
-      top: pos.top + 'px',
-      transform: 'translateY(-50%)',
+      top: snappedTop + 'px',
       display: hidden ? 'none' : undefined,
     }
 
     const detailEntry = detailIdx !== null ? entries[detailIdx] : null
-    // 面板位置：absolute 相对悬浮条容器（容器有 translateY(-50%) transform，fixed
-    // 会退化为相对容器——必须按容器内偏移计算）。条目 = 列表（pk-list）直接子元素，
+    // 面板位置：absolute 相对悬浮条容器（按容器内偏移计算，不依赖视口 fixed）。
+    // 条目 = 列表（pk-list）直接子元素，
     // 索引 = detailIdx - renderStart（虚拟窗口含缓冲）；越界修正按视口坐标换算回容器内。
     let detailPos = null
     const rootRect = rootRef.current ? rootRef.current.getBoundingClientRect() : null
